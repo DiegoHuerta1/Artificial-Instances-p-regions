@@ -17,18 +17,22 @@ class Single_Instance_Generator:
     Graph attributes:
         "pos": dict — a dictionary indicating node spatial coordinates
         "P": dict — a partition created in the graph
-        "status": str — indicates whether the created partition P is optimal for the p-regions problem
+        "status": str — whether the created partition P is certified optimal for the
+                  p-regions problem ("Not computed" unless compute_status=True)
     """
 
     def __init__(self, num_points: int, num_regions: int, num_features: int,
-                 beta_parameter: float = 1.0, seed: None | int = None):
+                 beta_parameter: float = 1.0, seed: None | int = None,
+                 compute_status: bool = False):
         """
         Args:
             num_points (int): Number of nodes in the graph
             num_regions (int): Number of regions in the created partition
             num_features (int): Length of feature vectors
             beta_parameter (float, optional): Beta parameter for the feature vector generation. Defaults to 1.0.
-            seed (int or None, optional): Random seed for reproducibility. Defaults to None.
+            seed (int or None, optional): Random seed for reproducibility. Defaults to None (not reproducible).
+            compute_status (bool, optional): Whether to compute the optimality certificate of P.
+                It needs an N x N eigendecomposition, so it is slow for large N. Defaults to False.
         """
         # Set parameters
         self.N: int = num_points
@@ -38,6 +42,7 @@ class Single_Instance_Generator:
         self.beta: float = beta_parameter
         assert self.beta >= 0
         self.seed: None | int = seed
+        self.compute_status: bool = compute_status
 
         # Initialize an empty graph with N nodes
         self.graph: igraph.Graph = igraph.Graph(self.N)
@@ -83,8 +88,8 @@ class Single_Instance_Generator:
         Main function.
         Generates a graph instance for the p-regions problem.
         """
-        # Control replicability
-        if self.seed:
+        # Control replicability (seed 0 is a valid seed)
+        if self.seed is not None:
             np.random.seed(self.seed)
 
         # Generate graph using 2D points
@@ -102,11 +107,13 @@ class Single_Instance_Generator:
         for k, P_k in P.items():
             self.graph.vs[P_k]["x"] = np.random.dirichlet(alpha_parameters[k], size = len(P_k))
 
-        # Compute optimality status
-        X = np.array(self.graph.vs["x"])
-        cluster_labels = compute_cluster_labels_from_P(P, self.N) 
-        status: str = get_k_means_optimality_status(X, self.K, cluster_labels)
-        self.graph["status"] = status
+        # Compute optimality status (optional; it uses no random numbers)
+        if self.compute_status:
+            X = np.array(self.graph.vs["x"])
+            cluster_labels = compute_cluster_labels_from_P(P, self.N)
+            self.graph["status"] = get_k_means_optimality_status(X, self.K, cluster_labels)
+        else:
+            self.graph["status"] = "Not computed"
 
 
     def save_instance(self, output_path):
